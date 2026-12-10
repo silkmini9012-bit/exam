@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, user-scalable=yes, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <title>PDF 리더</title>
 <style>
@@ -61,14 +61,6 @@
     font-size: 13px; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .25s; }
   #toast.show { opacity: 1; }
 
-  /* ---------- 가로 고정 ---------- */
-  @media (orientation: portrait) {
-    #reader.orient-landscape {
-      position: fixed; left: 50%; top: 50%;
-      width: 100vh; height: 100vw;
-      transform: translate(-50%, -50%) rotate(90deg);
-    }
-  }
   #bmk { padding: calc(20px + env(safe-area-inset-top)) 18px calc(20px + env(safe-area-inset-bottom)); overflow-y: auto; }
   #bmk h1 { font-size: 20px; font-weight: 800; margin-bottom: 4px; }
   #bmk .sub { color: #999; font-size: 13px; margin-bottom: 16px; }
@@ -178,20 +170,15 @@ function applyOrient() {
   var o = getOrient();
   var btn = $("btnOrient");
   if (btn) btn.textContent = ORIENT_LABEL[o] || "가로";
-  $("reader").classList.toggle("orient-landscape", o === "landscape");
-  if (o === "landscape" && screen.orientation && screen.orientation.lock) {
-    screen.orientation.lock("landscape").catch(function () {});
-  } else if (o !== "landscape" && screen.orientation && screen.orientation.unlock) {
-    try { screen.orientation.unlock(); } catch (e) {}
-  }
+  // 회전 없음: 화면을 돌리지 않는다. 가로=너비에 꽉 채워 크게, 세로=높이에 맞춤.
 }
 function cycleOrient() {
   if (!pdfDoc || !cur.fid) return;
   var o = getOrient();
   var next = ORIENTS[(ORIENTS.indexOf(o) + 1) % ORIENTS.length];
   state.files[cur.fid].orient = next;
-  saveState(); applyOrient();
-  toast(next === "landscape" ? "이 파일은 가로 보기로 고정합니다" : next === "portrait" ? "이 파일은 세로 보기로 고정합니다" : "이 파일은 방향 자동입니다");
+  saveState(); applyOrient(); resetView(); renderPage();
+  toast(next === "landscape" ? "이 파일은 가로(너비 꽉 채움)로 봅니다" : next === "portrait" ? "이 파일은 세로(높이 맞춤)로 봅니다" : "이 파일은 방향 자동입니다");
 }
 $("btnOrient").addEventListener("click", function (e) { e.stopPropagation(); cycleOrient(); });
 window.addEventListener("resize", applyOrient);
@@ -271,7 +258,10 @@ function openFile(file) {
 function baseScale(page) {
   var st = $("stage");
   var vp = page.getViewport({ scale: 1 });
-  return Math.min(st.clientWidth / vp.width, st.clientHeight / vp.height);
+  var o = getOrient();
+  if (o === "landscape") return st.clientWidth / vp.width; // 가로: 너비에 꽉 채워 크게
+  if (o === "portrait") return st.clientHeight / vp.height; // 세로: 높이에 맞춤
+  return Math.min(st.clientWidth / vp.width, st.clientHeight / vp.height); // 자동: 화면에 맞춤
 }
 function renderPage() {
   if (!pdfDoc) return;
@@ -307,8 +297,12 @@ function renderPage() {
   // 프리렌더는 하지 않음(메모리 절약). 다음 페이지는 탭 시 렌더.
 }
 function applyPan() {
-  var w = $("pageWrap");
-  var s = zoom > 1 ? 1 : 1; // 렌더 자체가 줌을 포함하므로 CSS 스케일은 1
+  var w = $("pageWrap"), canvas = $("pageCanvas"), st = $("stage");
+  // 페이지가 화면보다 크면 그만큼만 움직이게 (가로 모드에서 세로로 스크롤)
+  var maxX = Math.max(0, (canvas.offsetWidth - st.clientWidth) / 2);
+  var maxY = Math.max(0, (canvas.offsetHeight - st.clientHeight) / 2);
+  panX = Math.max(-maxX, Math.min(maxX, panX));
+  panY = Math.max(-maxY, Math.min(maxY, panY));
   w.style.transform = "translate(-50%, -50%) translate(" + panX + "px," + panY + "px)";
 }
 function resetView() { zoom = 1; panX = 0; panY = 0; }
@@ -338,10 +332,7 @@ function toggleBookmark() {
   saveState(); updateBmkBtn();
 }
 $("btnBmk").addEventListener("click", function (e) { e.stopPropagation(); toggleBookmark(); });
-$("btnHome").addEventListener("click", function () {
-  if (screen.orientation && screen.orientation.unlock) { try { screen.orientation.unlock(); } catch (e) {} }
-  show("home");
-});
+$("btnHome").addEventListener("click", function () { show("home"); });
 $("btnBmkList").addEventListener("click", function () { show("bmk"); });
 $("btnPrev").addEventListener("click", function () { prevPage(); showChrome(); });
 $("btnNext").addEventListener("click", function () { nextPage(); showChrome(); });
@@ -385,7 +376,11 @@ stage.addEventListener("touchmove", function (e) {
     if (prev) {
       var dx = t.clientX - prev.x, dy = t.clientY - prev.y;
       if (Math.abs(t.clientX - tsX) + Math.abs(t.clientY - tsY) > 12) moved = true;
-      if (zoom > 1) { panX += dx; panY += dy; applyPan(); e.preventDefault(); }
+      // 핀치 줌 중이거나 페이지가 화면보다 크면 드래그로 페이지 이동 (세로 스크롤)
+      if (zoom > 1 || $("pageCanvas").offsetHeight > stage.clientHeight) {
+        if (zoom > 1) panX += dx;
+        panY += dy; applyPan(); e.preventDefault();
+      }
     }
     pointers[t.identifier] = { x: t.clientX, y: t.clientY };
   }
