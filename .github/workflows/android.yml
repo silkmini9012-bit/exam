@@ -35,6 +35,20 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Lock landscape orientation
+        run: |
+          python3 - <<'PYEOF'
+          import re
+          p = 'android/app/src/main/AndroidManifest.xml'
+          s = open(p).read()
+          assert 'screenOrientation' not in s, 'already set'
+          s2, n = re.subn(r'(android:name="\.MainActivity")', r'\1\n            android:screenOrientation="landscape"', s, count=1)
+          assert n == 1, 'MainActivity not found'
+          open(p, 'w').write(s2)
+          print('screenOrientation=landscape set')
+          PYEOF
+          grep -A2 'MainActivity' android/app/src/main/AndroidManifest.xml
+
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
