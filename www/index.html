@@ -160,9 +160,9 @@ function showChrome() {
   }, 3500);
 }
 
-/* ---------- 방향 설정: 파일마다 가로/세로/자동 ---------- */
-var ORIENTS = ["landscape", "portrait", "auto"];
-var ORIENT_LABEL = { landscape: "가로", portrait: "세로", auto: "자동" };
+/* ---------- 방향 설정: 파일마다 가로(꽉 채움)/전체(한눈에) ---------- */
+var ORIENTS = ["landscape", "auto"];
+var ORIENT_LABEL = { landscape: "가로", auto: "전체" };
 function getOrient() {
   return (cur.fid && state.files[cur.fid] && state.files[cur.fid].orient) || "landscape";
 }
@@ -178,7 +178,7 @@ function cycleOrient() {
   var next = ORIENTS[(ORIENTS.indexOf(o) + 1) % ORIENTS.length];
   state.files[cur.fid].orient = next;
   saveState(); applyOrient(); resetView(); renderPage();
-  toast(next === "landscape" ? "이 파일은 가로(너비 꽉 채움)로 봅니다" : next === "portrait" ? "이 파일은 세로(높이 맞춤)로 봅니다" : "이 파일은 방향 자동입니다");
+  toast(next === "landscape" ? "이 파일은 가로(너비 꽉 채움)로 봅니다" : "이 파일은 전체(한눈에)로 봅니다");
 }
 $("btnOrient").addEventListener("click", function (e) { e.stopPropagation(); cycleOrient(); });
 window.addEventListener("resize", applyOrient);
@@ -260,8 +260,7 @@ function baseScale(page) {
   var vp = page.getViewport({ scale: 1 });
   var o = getOrient();
   if (o === "landscape") return st.clientWidth / vp.width; // 가로: 너비에 꽉 채워 크게
-  if (o === "portrait") return st.clientHeight / vp.height; // 세로: 높이에 맞춤
-  return Math.min(st.clientWidth / vp.width, st.clientHeight / vp.height); // 자동: 화면에 맞춤
+  return Math.min(st.clientWidth / vp.width, st.clientHeight / vp.height); // 전체: 페이지 전체가 한눈에
 }
 function renderPage() {
   if (!pdfDoc) return;
