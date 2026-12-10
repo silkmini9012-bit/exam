@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, user-scalable=yes, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>PDF 리더</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; background: #000; color: #eee; overflow: hidden;
+    font-family: system-ui, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  .view { display: none; height: 100%; flex-direction: column; }
+  .view.on { display: flex; }
+
+  /* ---------- 홈 ---------- */
+  #home { padding: calc(20px + env(safe-area-inset-top)) 18px calc(20px + env(safe-area-inset-bottom)); overflow-y: auto; }
+  #home h1 { font-size: 22px; font-weight: 800; margin-bottom: 4px; }
+  #home .sub { color: #999; font-size: 13px; margin-bottom: 18px; line-height: 1.6; }
+  #pickBtn { display: block; width: 100%; padding: 18px; background: #ffd166; color: #111;
+    border-radius: 14px; font-size: 17px; font-weight: 800; text-align: center; margin-bottom: 18px; }
+  #pickBtn:active { background: #e5b84d; }
+  .sec { font-size: 13px; font-weight: 800; color: #999; margin: 6px 0 10px; letter-spacing: .04em; }
+  .card { display: block; width: 100%; text-align: left; background: #141414; border: 1px solid #262626;
+    border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+  .card:active { background: #1e1e1e; }
+  .card .nm { font-size: 15px; font-weight: 700; word-break: break-all; }
+  .card .meta { color: #999; font-size: 13px; margin-top: 6px; }
+  .card .prog { height: 4px; background: #2a2a2a; border-radius: 2px; margin-top: 10px; overflow: hidden; }
+  .card .prog > i { display: block; height: 100%; background: #ffd166; }
+  .card .resume { color: #ffd166; font-size: 13px; font-weight: 700; margin-top: 8px; }
+  .homebtns { display: flex; gap: 10px; margin-top: 6px; }
+  .homebtns button { flex: 1; padding: 14px; background: #1c1c1c; border: 1px solid #2c2c2c; border-radius: 12px; font-size: 14px; font-weight: 700; }
+  .empty { color: #777; font-size: 14px; text-align: center; margin: 24px 0; line-height: 1.7; }
+
+  /* ---------- 리더 ---------- */
+  #reader { position: relative; background: #000; }
+  #stage { position: absolute; inset: 0; overflow: hidden; touch-action: none; }
+  #pageWrap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); will-change: transform; }
+  #pageWrap canvas { display: block; box-shadow: 0 0 40px rgba(0,0,0,.6); background: #fff; }
+  #stage .spin { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #888; font-size: 13px; z-index: 3; display: none; }
+  #stage.loading .spin { display: block; }
+  .tapzone { position: absolute; top: 0; bottom: 0; z-index: 2; }
+  #tapL { left: 0; width: 28%; } #tapR { right: 0; width: 28%; } #tapC { left: 28%; width: 44%; }
+  .chrome { position: absolute; left: 0; right: 0; z-index: 5; display: flex; align-items: center; gap: 8px;
+    padding: 10px 12px; background: rgba(0,0,0,.85); transition: opacity .25s, transform .25s; }
+  .chrome.hidden { opacity: 0; pointer-events: none; }
+  #topbar { top: 0; padding-top: calc(10px + env(safe-area-inset-top)); }
+  #topbar.hidden { transform: translateY(-100%); }
+  #botbar { bottom: 0; padding-bottom: calc(10px + env(safe-area-inset-bottom)); flex-wrap: wrap; }
+  #botbar.hidden { transform: translateY(100%); }
+  .chrome .ttl { flex: 1; font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chrome .pg { font-size: 13px; color: #bbb; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .icobtn { min-width: 44px; min-height: 44px; padding: 0 10px; border-radius: 10px; font-size: 20px; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center; background: #1e1e1e; }
+  .icobtn.on { color: #ffd166; }
+  .icobtn.txt { font-size: 14px; font-weight: 700; }
+  #slider { flex: 1 1 100%; width: 100%; accent-color: #ffd166; height: 28px; }
+  #pageInput { width: 64px; height: 44px; background: #1e1e1e; border: 1px solid #333; border-radius: 10px;
+    color: #eee; text-align: center; font-size: 15px; }
+  #toast { position: absolute; left: 50%; bottom: 110px; transform: translateX(-50%); z-index: 6;
+    background: rgba(30,30,30,.95); border: 1px solid #333; padding: 10px 16px; border-radius: 999px;
+    font-size: 13px; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .25s; }
+  #toast.show { opacity: 1; }
+
+  /* ---------- 북마크 ---------- */
+  #bmk { padding: calc(20px + env(safe-area-inset-top)) 18px calc(20px + env(safe-area-inset-bottom)); overflow-y: auto; }
+  #bmk h1 { font-size: 20px; font-weight: 800; margin-bottom: 4px; }
+  #bmk .sub { color: #999; font-size: 13px; margin-bottom: 16px; }
+  .brow { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: #141414;
+    border: 1px solid #262626; border-radius: 12px; padding: 14px; margin-bottom: 10px; }
+  .brow .t { flex: 1; min-width: 0; }
+  .brow .t b { font-size: 15px; word-break: break-all; }
+  .brow .t span { display: block; color: #999; font-size: 12px; margin-top: 3px; }
+  .brow .del { color: #888; font-size: 22px; padding: 8px; flex: none; }
+</style>
+</head>
+<body>
+
+<!-- 홈 -->
+<section id="home" class="view on">
+  <h1>📖 PDF 리더</h1>
+  <div class="sub">폰에 있는 PDF를 골라 읽는 리더입니다.<br>앱 안에 PDF를 넣지 않습니다. 파일은 내 폰에만 있습니다.</div>
+  <button id="pickBtn">📄 PDF 불러오기</button>
+  <input type="file" id="fileInput" accept="application/pdf,.pdf" hidden>
+  <div class="sec">최근에 읽은 파일</div>
+  <div id="recent"></div>
+  <div class="homebtns">
+    <button id="goBmk">★ 북마크 보기</button>
+  </div>
+</section>
+
+<!-- 리더 -->
+<section id="reader" class="view">
+  <div id="stage">
+    <div class="spin">불러오는 중…</div>
+    <div id="pageWrap"><canvas id="pageCanvas"></canvas></div>
+    <div class="tapzone" id="tapL"></div>
+    <div class="tapzone" id="tapC"></div>
+    <div class="tapzone" id="tapR"></div>
+  </div>
+  <div class="chrome" id="topbar">
+    <button class="icobtn" id="btnHome" aria-label="홈">‹</button>
+    <div class="ttl" id="ttl"></div>
+    <div class="pg" id="pgLabel"></div>
+    <button class="icobtn" id="btnBmk" aria-label="북마크">☆</button>
+  </div>
+  <div class="chrome" id="botbar">
+    <input type="range" id="slider" min="1" max="100" value="1" aria-label="페이지 슬라이더">
+    <button class="icobtn" id="btnPrev" aria-label="이전 페이지">‹</button>
+    <input type="number" id="pageInput" min="1" value="1" inputmode="numeric" aria-label="페이지 번호">
+    <button class="icobtn txt" id="btnGo">이동</button>
+    <button class="icobtn" id="btnNext" aria-label="다음 페이지">›</button>
+    <button class="icobtn txt" id="btnBmkList">★ 목록</button>
+  </div>
+  <div id="toast"></div>
+</section>
+
+<!-- 북마크 목록 -->
+<section id="bmk" class="view">
+  <h1>★ 북마크</h1>
+  <div class="sub">탭하면 해당 파일·페이지로 이동합니다.<br>파일을 다시 선택하면 저장된 페이지부터 이어봅니다.</div>
+  <div id="bmkList"></div>
+  <div class="homebtns"><button id="bmkBack">‹ 뒤로</button></div>
+</section>
+
+<script src="lib/pdf.min.js"></script>
+<script>
+"use strict";
+pdfjsLib.GlobalWorkerOptions.workerSrc = "lib/pdf.worker.min.js";
+
+var KEY = "pdf-reader-v1";
+function loadState() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
+function saveState() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+var state = loadState();
+state.files = state.files || {};       // fid -> {name, size, total, last, updated}
+state.bookmarks = state.bookmarks || []; // {fid, name, page, ts}
+
+function $(id) { return document.getElementById(id); }
+function fidOf(file) { return file.name + "|" + file.size + "|" + file.lastModified; }
+function fmtDate(ts) { var d = new Date(ts); return d.getFullYear() + "." + (d.getMonth() + 1) + "." + d.getDate(); }
+
+var pdfDoc = null, cur = { fid: null, name: "", page: 1, total: 0 };
+var zoom = 1, panX = 0, panY = 0, renderTask = null, renderQueued = -1;
+var hideTimer = null, toastTimer = null, pendingResumeFid = null;
+
+function show(view) {
+  document.querySelectorAll(".view").forEach(function (v) { v.classList.remove("on"); });
+  $(view).classList.add("on");
+  if (view === "home") renderHome();
+  if (view === "bmk") renderBmk();
+}
+function toast(msg) {
+  var t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove("show"); }, 1800);
+}
+function showChrome() {
+  $("topbar").classList.remove("hidden"); $("botbar").classList.remove("hidden");
+  clearTimeout(hideTimer);
+  hideTimer = setTimeout(function () {
+    $("topbar").classList.add("hidden"); $("botbar").classList.add("hidden");
+  }, 3500);
+}
+
+/* ---------- 홈 / 최근 파일 ---------- */
+function renderHome() {
+  var ids = Object.keys(state.files).sort(function (a, b) { return (state.files[b].updated || 0) - (state.files[a].updated || 0); });
+  var html = "";
+  if (!ids.length) {
+    html = '<div class="empty">아직 읽은 파일이 없습니다.<br>위 버튼으로 PDF를 골라 보세요.</div>';
+  } else {
+    ids.slice(0, 10).forEach(function (fid) {
+      var f = state.files[fid];
+      var pct = f.total ? Math.round((f.last || 1) / f.total * 100) : 0;
+      var bmks = state.bookmarks.filter(function (b) { return b.fid === fid; }).length;
+      html += '<button class="card" data-fid="' + encodeURIComponent(fid) + '">' +
+        '<div class="nm">' + escapeHtml(f.name) + '</div>' +
+        '<div class="meta">' + (f.total || "?").toLocaleString() + '쪽 · 북마크 ' + bmks + '개 · ' + fmtDate(f.updated) + '</div>' +
+        '<div class="prog"><i style="width:' + pct + '%"></i></div>' +
+        '<div class="resume">▶ ' + (f.last || 1).toLocaleString() + '쪽부터 이어보기 (' + pct + '%)</div></button>';
+    });
+  }
+  $("recent").innerHTML = html;
+  $("recent").querySelectorAll(".card").forEach(function (el) {
+    el.addEventListener("click", function () {
+      pendingResumeFid = decodeURIComponent(el.getAttribute("data-fid"));
+      toast("파일을 다시 선택하면 저장된 페이지부터 이어봅니다");
+      $("fileInput").click();
+    });
+  });
+}
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  });
+}
+$("pickBtn").addEventListener("click", function () { pendingResumeFid = null; $("fileInput").click(); });
+$("goBmk").addEventListener("click", function () { show("bmk"); });
+$("bmkBack").addEventListener("click", function () { show("home"); });
+$("fileInput").addEventListener("change", function () {
+  var file = this.files && this.files[0];
+  this.value = "";
+  if (file) openFile(file);
+});
+
+/* ---------- PDF 열기 ---------- */
+function openFile(file) {
+  var fid = fidOf(file);
+  $("stage").classList.add("loading");
+  toast("PDF를 여는 중…");
+  var reader = new FileReader();
+  reader.onload = function () {
+    pdfjsLib.getDocument({ data: reader.result }).promise.then(function (pdf) {
+      pdfDoc = pdf;
+      var saved = state.files[fid];
+      var start = 1;
+      if (pendingResumeFid === fid && saved && saved.last) start = saved.last;
+      else if (saved && saved.last) start = saved.last;
+      cur = { fid: fid, name: file.name, page: start, total: pdf.numPages };
+      state.files[fid] = { name: file.name, size: file.size, total: pdf.numPages, last: start, updated: Date.now() };
+      saveState(); pendingResumeFid = null;
+      zoom = 1; panX = 0; panY = 0;
+      show("reader"); renderPage(); showChrome();
+      if (start > 1) toast(start.toLocaleString() + "쪽부터 이어봅니다");
+    }).catch(function (err) {
+      $("stage").classList.remove("loading");
+      toast("PDF를 열 수 없습니다");
+      console.error(err);
+    });
+  };
+  reader.onerror = function () { toast("파일을 읽을 수 없습니다"); };
+  reader.readAsArrayBuffer(file);
+}
+
+/* ---------- 페이지 렌더 ---------- */
+function baseScale(page) {
+  var st = $("stage");
+  var vp = page.getViewport({ scale: 1 });
+  return Math.min(st.clientWidth / vp.width, st.clientHeight / vp.height);
+}
+function renderPage() {
+  if (!pdfDoc) return;
+  var pageNum = cur.page;
+  $("stage").classList.add("loading");
+  pdfDoc.getPage(pageNum).then(function (page) {
+    var dpr = window.devicePixelRatio || 1;
+    var scale = baseScale(page) * zoom * dpr;
+    var vp = page.getViewport({ scale: scale });
+    var canvas = $("pageCanvas");
+    canvas.width = Math.floor(vp.width); canvas.height = Math.floor(vp.height);
+    canvas.style.width = Math.floor(vp.width / dpr) + "px";
+    canvas.style.height = Math.floor(vp.height / dpr) + "px";
+    var ctx = canvas.getContext("2d");
+    if (renderTask) { renderTask.cancel(); }
+    renderTask = page.render({ canvasContext: ctx, viewport: vp });
+    renderTask.promise.then(function () {
+      if (cur.page !== pageNum) return;
+      $("stage").classList.remove("loading");
+      applyPan();
+    }).catch(function () { /* cancelled by a newer render */ });
+  });
+  $("ttl").textContent = cur.name;
+  $("pgLabel").textContent = cur.page.toLocaleString() + " / " + cur.total.toLocaleString();
+  var sl = $("slider"); sl.max = cur.total; sl.value = cur.page;
+  $("pageInput").value = cur.page;
+  updateBmkBtn();
+  if (state.files[cur.fid]) {
+    state.files[cur.fid].last = cur.page;
+    state.files[cur.fid].updated = Date.now();
+    saveState();
+  }
+  // 프리렌더는 하지 않음(메모리 절약). 다음 페이지는 탭 시 렌더.
+}
+function applyPan() {
+  var w = $("pageWrap");
+  var s = zoom > 1 ? 1 : 1; // 렌더 자체가 줌을 포함하므로 CSS 스케일은 1
+  w.style.transform = "translate(-50%, -50%) translate(" + panX + "px," + panY + "px)";
+}
+function resetView() { zoom = 1; panX = 0; panY = 0; }
+function goPage(p) {
+  if (!pdfDoc) return;
+  var next = Math.max(1, Math.min(cur.total, p));
+  if (next === cur.page) { toast(next <= 1 ? "첫 페이지입니다" : "마지막 페이지입니다"); return; }
+  cur.page = next; resetView(); renderPage();
+}
+function nextPage() { goPage(cur.page + 1); }
+function prevPage() { goPage(cur.page - 1); }
+
+/* ---------- 북마크 ---------- */
+function isBookmarked() {
+  return state.bookmarks.some(function (b) { return b.fid === cur.fid && b.page === cur.page; });
+}
+function updateBmkBtn() {
+  var b = $("btnBmk");
+  b.textContent = isBookmarked() ? "★" : "☆";
+  b.classList.toggle("on", isBookmarked());
+}
+function toggleBookmark() {
+  if (!pdfDoc) return;
+  var i = state.bookmarks.findIndex(function (b) { return b.fid === cur.fid && b.page === cur.page; });
+  if (i >= 0) { state.bookmarks.splice(i, 1); toast("북마크를 지웠습니다"); }
+  else { state.bookmarks.push({ fid: cur.fid, name: cur.name, page: cur.page, ts: Date.now() }); toast("북마크에 저장했습니다"); }
+  saveState(); updateBmkBtn();
+}
+$("btnBmk").addEventListener("click", function (e) { e.stopPropagation(); toggleBookmark(); });
+$("btnHome").addEventListener("click", function () { show("home"); });
+$("btnBmkList").addEventListener("click", function () { show("bmk"); });
+$("btnPrev").addEventListener("click", function () { prevPage(); showChrome(); });
+$("btnNext").addEventListener("click", function () { nextPage(); showChrome(); });
+$("btnGo").addEventListener("click", function () {
+  var p = parseInt($("pageInput").value, 10);
+  if (p) goPage(p);
+  showChrome();
+});
+$("pageInput").addEventListener("keydown", function (e) { if (e.key === "Enter") $("btnGo").click(); });
+$("slider").addEventListener("input", function () { goPage(parseInt(this.value, 10)); });
+$("slider").addEventListener("change", function () { showChrome(); });
+
+/* ---------- 터치: 탭/스와이프/더블탭/핀치/팬 ---------- */
+var stage = $("stage");
+var pointers = {}, tsX = 0, tsY = 0, tsT = 0, lastTap = 0, pinchD = 0, pinchZoom = 1, moved = false;
+stage.addEventListener("touchstart", function (e) {
+  showChrome();
+  for (var i = 0; i < e.changedTouches.length; i++) {
+    var t = e.changedTouches[i];
+    pointers[t.identifier] = { x: t.clientX, y: t.clientY };
+  }
+  if (e.touches.length === 1) { tsX = e.touches[0].clientX; tsY = e.touches[0].clientY; tsT = Date.now(); moved = false; }
+  if (e.touches.length === 2) {
+    var a = e.touches[0], b = e.touches[1];
+    pinchD = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    pinchZoom = zoom;
+  }
+}, { passive: true });
+stage.addEventListener("touchmove", function (e) {
+  if (e.touches.length === 2) {
+    var a = e.touches[0], b = e.touches[1];
+    var d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    if (pinchD > 0) {
+      zoom = Math.max(1, Math.min(4, pinchZoom * d / pinchD));
+      if (zoom === 1) { panX = 0; panY = 0; }
+    }
+    pinchD = d; moved = true;
+    e.preventDefault();
+  } else if (e.touches.length === 1) {
+    var t = e.touches[0], prev = pointers[t.identifier];
+    if (prev) {
+      var dx = t.clientX - prev.x, dy = t.clientY - prev.y;
+      if (Math.abs(t.clientX - tsX) + Math.abs(t.clientY - tsY) > 12) moved = true;
+      if (zoom > 1) { panX += dx; panY += dy; applyPan(); e.preventDefault(); }
+    }
+    pointers[t.identifier] = { x: t.clientX, y: t.clientY };
+  }
+}, { passive: false });
+stage.addEventListener("touchend", function (e) {
+  for (var i = 0; i < e.changedTouches.length; i++) delete pointers[e.changedTouches[i].identifier];
+  if (e.touches.length === 2) return;
+  if (e.touches.length === 0 && pinchD > 0 && zoom !== pinchZoom) {
+    pinchD = 0; renderPage(); return; // 핀치 종료: 새 줌으로 다시 렌더
+  }
+  pinchD = 0;
+  if (e.changedTouches.length !== 1 || e.touches.length !== 0) return;
+  var t = e.changedTouches[0];
+  var dx = t.clientX - tsX, dy = t.clientY - tsY, dt = Date.now() - tsT;
+  if (moved && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) && dt < 600) {
+    if (dx < 0) nextPage(); else prevPage(); // 왼쪽 스와이프 = 다음
+    return;
+  }
+  if (!moved && dt < 400) {
+    var now = Date.now();
+    if (now - lastTap < 300) { // 더블탭: 줌 토글
+      zoom = zoom > 1 ? 1 : 2; panX = 0; panY = 0; renderPage();
+      lastTap = 0; return;
+    }
+    lastTap = now;
+    if (zoom > 1) return;
+    var w = stage.clientWidth, x = t.clientX;
+    if (x < w * 0.28) prevPage();
+    else if (x > w * 0.72) nextPage();
+    else showChrome();
+  }
+}, { passive: true });
+document.addEventListener("keydown", function (e) {
+  if (!$("reader").classList.contains("on")) return;
+  if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); nextPage(); }
+  if (e.key === "ArrowLeft") { e.preventDefault(); prevPage(); }
+  if (e.key.toLowerCase() === "b") toggleBookmark();
+});
+
+/* ---------- 북마크 목록 ---------- */
+function renderBmk() {
+  var list = $("bmkList");
+  if (!state.bookmarks.length) {
+    list.innerHTML = '<div class="empty">북마크가 아직 없습니다.<br>읽다가 ★ 버튼을 눌러 저장해 보세요.</div>';
+    return;
+  }
+  var sorted = state.bookmarks.slice().sort(function (a, b) { return b.ts - a.ts; });
+  var html = "";
+  sorted.forEach(function (b) {
+    var idx = state.bookmarks.indexOf(b);
+    html += '<div class="brow" data-i="' + idx + '">' +
+      '<div class="t"><b>★ ' + escapeHtml(b.name) + ' ' + b.page.toLocaleString() + '쪽</b>' +
+      '<span>' + fmtDate(b.ts) + ' 저장</span></div>' +
+      '<button class="del" data-del="' + idx + '" aria-label="삭제">×</button></div>';
+  });
+  list.innerHTML = html;
+  list.querySelectorAll(".brow").forEach(function (el) {
+    el.addEventListener("click", function (e) {
+      if (e.target.getAttribute("data-del") !== null) return;
+      var b = state.bookmarks[parseInt(el.getAttribute("data-i"), 10)];
+      if (!b) return;
+      pendingResumeFid = b.fid;
+      state.files[b.fid] = state.files[b.fid] || { name: b.name, total: 0, last: b.page, updated: Date.now() };
+      state.files[b.fid].last = b.page;
+      saveState();
+      toast("파일을 다시 선택하면 " + b.page.toLocaleString() + "쪽부터 이어봅니다");
+      $("fileInput").click();
+    });
+  });
+  list.querySelectorAll("[data-del]").forEach(function (btn) {
+    btn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      state.bookmarks.splice(parseInt(btn.getAttribute("data-del"), 10), 1);
+      saveState(); renderBmk();
+    });
+  });
+}
+
+/* 드래그&드롭 (PC 테스트용) */
+document.addEventListener("dragover", function (e) { e.preventDefault(); });
+document.addEventListener("drop", function (e) {
+  e.preventDefault();
+  var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (f && /\.pdf$/i.test(f.name)) openFile(f);
+});
+renderHome();
+</script>
+</body>
+</html>
