@@ -47,6 +47,15 @@
   .chrome.hidden { display: none; }
   #topbar { padding-top: calc(10px + env(safe-area-inset-top)); }
   #botbar { padding-bottom: calc(10px + env(safe-area-inset-bottom)); flex-wrap: wrap; }
+  /* 가로 화면에서는 바를 얇게: stage를 최대한 넓게 */
+  @media (orientation: landscape) {
+    .chrome { padding: 6px 10px; gap: 6px; }
+    #topbar { padding-top: calc(6px + env(safe-area-inset-top)); }
+    #botbar { padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
+    .icobtn { min-width: 40px; min-height: 40px; }
+    #slider { height: 22px; }
+    #pageInput { height: 40px; }
+  }
   .chrome .ttl { flex: 1; font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .chrome .pg { font-size: 13px; color: #bbb; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .icobtn { min-width: 44px; min-height: 44px; padding: 0 10px; border-radius: 10px; font-size: 20px; line-height: 1;
@@ -93,7 +102,7 @@
     <button class="icobtn" id="btnHome" aria-label="홈">‹</button>
     <div class="ttl" id="ttl"></div>
     <div class="pg" id="pgLabel"></div>
-    <button class="icobtn txt" id="btnOrient" aria-label="방향">가로</button>
+    <button class="icobtn txt" id="btnOrient" aria-label="방향">전체</button>
     <button class="icobtn" id="btnBmk" aria-label="북마크">☆</button>
   </div>
   <div id="stage">
@@ -152,25 +161,39 @@ function toast(msg) {
   var t = $("toast"); t.textContent = msg; t.classList.add("show");
   clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove("show"); }, 1800);
 }
+var chromeVisible = true, refitTimer = null;
+function refit() {
+  // stage 크기가 바뀐 뒤 페이지를 다시 맞춰 렌더 (중복 호출은 합침)
+  if (!pdfDoc) return;
+  clearTimeout(refitTimer);
+  refitTimer = setTimeout(function () { renderPage(); }, 80);
+}
+function setChromeVisible(v) {
+  if (v === chromeVisible) return; // 이미 그 상태면 렌더 안 함
+  chromeVisible = v;
+  $("topbar").classList.toggle("hidden", !v);
+  $("botbar").classList.toggle("hidden", !v);
+  refit(); // 바가 뜨거나 사라져서 stage 크기가 바뀌면 페이지를 다시 맞춤
+}
 function showChrome() {
-  $("topbar").classList.remove("hidden"); $("botbar").classList.remove("hidden");
+  setChromeVisible(true);
   clearTimeout(hideTimer);
   hideTimer = setTimeout(function () {
-    $("topbar").classList.add("hidden"); $("botbar").classList.add("hidden");
-  }, 3500);
+    setChromeVisible(false);
+  }, 2000);
 }
 
-/* ---------- 방향 설정: 파일마다 가로(꽉 채움)/전체(한눈에) ---------- */
-var ORIENTS = ["landscape", "auto"];
-var ORIENT_LABEL = { landscape: "가로", auto: "전체" };
+/* ---------- 방향 설정: 파일마다 전체(한눈에)/가로(꽉 채움) ---------- */
+var ORIENTS = ["auto", "landscape"];
+var ORIENT_LABEL = { auto: "전체", landscape: "가로" };
 function getOrient() {
-  return (cur.fid && state.files[cur.fid] && state.files[cur.fid].orient) || "landscape";
+  return (cur.fid && state.files[cur.fid] && state.files[cur.fid].orient) || "auto";
 }
 function applyOrient() {
   var o = getOrient();
   var btn = $("btnOrient");
-  if (btn) btn.textContent = ORIENT_LABEL[o] || "가로";
-  // 회전 없음: 화면을 돌리지 않는다. 가로=너비에 꽉 채워 크게, 세로=높이에 맞춤.
+  if (btn) btn.textContent = ORIENT_LABEL[o] || "전체";
+  // 회전 없음: 화면을 돌리지 않는다. 전체=화면에 맞춤(잘림 없음), 가로=너비에 꽉 채워 크게.
 }
 function cycleOrient() {
   if (!pdfDoc || !cur.fid) return;
@@ -181,8 +204,8 @@ function cycleOrient() {
   toast(next === "landscape" ? "이 파일은 가로(너비 꽉 채움)로 봅니다" : "이 파일은 전체(한눈에)로 봅니다");
 }
 $("btnOrient").addEventListener("click", function (e) { e.stopPropagation(); cycleOrient(); });
-window.addEventListener("resize", applyOrient);
-window.addEventListener("orientationchange", function () { setTimeout(applyOrient, 300); });
+window.addEventListener("resize", function () { applyOrient(); refit(); });
+window.addEventListener("orientationchange", function () { setTimeout(function () { applyOrient(); refit(); }, 300); });
 
 /* ---------- 홈 / 최근 파일 ---------- */
 function renderHome() {
