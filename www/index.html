@@ -98,7 +98,7 @@
 
 <!-- 리더 -->
 <section id="reader" class="view">
-  <div class="chrome" id="topbar">
+  <div class="chrome hidden" id="topbar">
     <button class="icobtn" id="btnHome" aria-label="홈">‹</button>
     <div class="ttl" id="ttl"></div>
     <div class="pg" id="pgLabel"></div>
@@ -112,7 +112,7 @@
     <div class="tapzone" id="tapC"></div>
     <div class="tapzone" id="tapR"></div>
   </div>
-  <div class="chrome" id="botbar">
+  <div class="chrome hidden" id="botbar">
     <input type="range" id="slider" min="1" max="100" value="1" aria-label="페이지 슬라이더">
     <button class="icobtn" id="btnPrev" aria-label="이전 페이지">‹</button>
     <input type="number" id="pageInput" min="1" value="1" inputmode="numeric" aria-label="페이지 번호">
@@ -142,6 +142,15 @@ function saveState() { try { localStorage.setItem(KEY, JSON.stringify(state)); }
 var state = loadState();
 state.files = state.files || {};       // fid -> {name, size, total, last, updated}
 state.bookmarks = state.bookmarks || []; // {fid, name, page, ts}
+// v2 마이그레이션: 구버전에서 저장된 "가로" 설정을 전체로 한 번만 초기화.
+// (빌드 #10이 기본을 전체로 바꿨지만 저장된 가로 설정 때문에 기존 파일에는 먹히지 않았음)
+if (state.orientVer !== 2) {
+  Object.keys(state.files).forEach(function (fid) {
+    if (state.files[fid]) state.files[fid].orient = "auto";
+  });
+  state.orientVer = 2;
+  saveState();
+}
 
 function $(id) { return document.getElementById(id); }
 function fidOf(file) { return file.name + "|" + file.size + "|" + file.lastModified; }
@@ -161,7 +170,7 @@ function toast(msg) {
   var t = $("toast"); t.textContent = msg; t.classList.add("show");
   clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove("show"); }, 1800);
 }
-var chromeVisible = true, refitTimer = null;
+var chromeVisible = false, refitTimer = null; // 몰입 모드: 읽는 동안 바는 기본 숨김
 function refit() {
   // stage 크기가 바뀐 뒤 페이지를 다시 맞춰 렌더 (중복 호출은 합침)
   if (!pdfDoc) return;
@@ -180,7 +189,12 @@ function showChrome() {
   clearTimeout(hideTimer);
   hideTimer = setTimeout(function () {
     setChromeVisible(false);
-  }, 2000);
+  }, 1500); // 바가 뜬 상태에서는 1.5초 뒤 자동 숨김
+}
+function toggleChrome() {
+  // 가운데 탭만 바를 토글한다. 좌/우 탭·스와이프로는 바를 띄우지 않는다.
+  if (chromeVisible) { clearTimeout(hideTimer); setChromeVisible(false); }
+  else showChrome();
 }
 
 /* ---------- 방향 설정: 파일마다 전체(한눈에)/가로(꽉 채움) ---------- */
@@ -192,7 +206,10 @@ function getOrient() {
 function applyOrient() {
   var o = getOrient();
   var btn = $("btnOrient");
-  if (btn) btn.textContent = ORIENT_LABEL[o] || "전체";
+  if (btn) {
+    btn.textContent = ORIENT_LABEL[o] || "전체";
+    btn.title = o === "landscape" ? "가로: 너비 꽉 채움(확대)" : "전체: 페이지 한눈에";
+  }
   // 회전 없음: 화면을 돌리지 않는다. 전체=화면에 맞춤(잘림 없음), 가로=너비에 꽉 채워 크게.
 }
 function cycleOrient() {
@@ -265,8 +282,9 @@ function openFile(file) {
       state.files[fid] = { name: file.name, size: file.size, total: pdf.numPages, last: start, updated: Date.now() };
       saveState(); pendingResumeFid = null;
       zoom = 1; panX = 0; panY = 0;
-      show("reader"); applyOrient(); renderPage(); showChrome();
+      show("reader"); applyOrient(); renderPage(); // 몰입 모드: 바는 기본 숨김, showChrome() 호출 안 함
       if (start > 1) toast(start.toLocaleString() + "쪽부터 이어봅니다");
+      else toast("가운데 탭: 메뉴 · 좌우 탭: 페이지 넘기기");
     }).catch(function (err) {
       $("stage").classList.remove("loading");
       toast("PDF를 열 수 없습니다");
@@ -371,7 +389,8 @@ $("slider").addEventListener("change", function () { showChrome(); });
 var stage = $("stage");
 var pointers = {}, tsX = 0, tsY = 0, tsT = 0, pinchD = 0, pinchZoom = 1, moved = false;
 stage.addEventListener("touchstart", function (e) {
-  showChrome();
+  // 탭/스와이프로 페이지를 넘길 때는 바를 띄우지 않는다 (몰입 모드).
+  // 바는 가운데 탭(toggleChrome)으로만 토글한다.
   for (var i = 0; i < e.changedTouches.length; i++) {
     var t = e.changedTouches[i];
     pointers[t.identifier] = { x: t.clientX, y: t.clientY };
@@ -427,7 +446,7 @@ stage.addEventListener("touchend", function (e) {
     var w = stage.clientWidth, x = t.clientX;
     if (x < w * 0.28) prevPage();
     else if (x > w * 0.72) nextPage();
-    else showChrome();
+    else toggleChrome(); // 가운데 탭만 바 토글
   }
 }, { passive: true });
 document.addEventListener("keydown", function (e) {
